@@ -1,0 +1,329 @@
+</html><!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>O Quarto Imaginário</title>
+
+    <!-- Meta tags para evitar Cache (Adicionado agora) -->
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+
+    <style>
+        /* Estética Retro/Dark */
+        :root {
+            --bg-color: #111;
+            --text-color: #ddd;
+            --accent-color: #88ff88; /* Verde fósforo suave */
+            --narrative-color: #aaddff; /* Azulado para descrições */
+            --error-color: #ff8888;
+            --font-main: 'Courier New', Courier, monospace;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: var(--font-main);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            box-sizing: border-box;
+            overflow: hidden;
+            font-size: 32px;
+        }
+
+        /* Área de Log (Onde a história acontece) */
+        #game-log {
+            flex-grow: 1;
+            overflow-y: auto;
+            margin-bottom: 20px;
+            padding-right: 10px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            scroll-behavior: smooth;
+        }
+
+        /* Estilização das mensagens */
+        .msg { margin-bottom: 12px; line-height: 1.5; }
+        .msg.narrative { color: var(--narrative-color); } /* Descrições do ambiente */
+        .msg.player { color: #888; font-style: italic; margin-top: 20px; } /* O que o usuário digitou */
+        .msg.success { color: var(--text-color); }
+        .msg.special { color: var(--accent-color); text-shadow: 0 0 5px rgba(136, 255, 136, 0.2); }
+        .msg.error { color: var(--error-color); }
+
+        /* Área de Input */
+        #input-area {
+            display: flex;
+            border-top: 5px solid #333;
+            padding: 30px;
+        }
+
+        #command-prefix {
+            color: var(--accent-color);
+            margin-right: 10px;
+            font-weight: bold;
+            padding-top: 2px;
+        }
+
+        #command-input {
+            background: transparent;
+            border: none;
+            color: var(--text-color);
+            font-family: var(--font-main);
+            font-size: inherit;;
+            flex-grow: 1;
+            outline: none;
+        }
+
+        /* Scrollbar customizada */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #111; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #555; }
+
+        /* Animação de cursor piscando no final do texto (opcional) */
+        .typing::after {
+            content: '▋';
+            animation: blink 1s infinite;
+            color: var(--accent-color);
+            margin-left: 2px;
+        }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+    </style>
+</head>
+<body>
+
+    <div id="game-log"></div>
+
+    <div id="input-area">
+        <span id="command-prefix">></span>
+        <input type="text" id="command-input" autocomplete="off" placeholder="O que você quer fazer?" autofocus>
+    </div>
+
+    <script>
+        // --- Configurações do Jogo ---
+        
+        // Estado Global
+        const state = {
+            isLoggedIn: false, // Define se é 'visitante' ou 'você'
+            currentRoom: 'quarto',
+            focusedItem: null,
+            inventory: []
+        };
+
+        // --- Dicionário de Sinônimos (Parser) ---
+        // Mapeia várias palavras para uma AÇÃO única
+        const commandMap = {
+            look: ['olhar', 'ver', 'examinar', 'ler', 'observar', 'checar'],
+            open: ['abrir', 'entrar', 'acessar', 'ligar', 'usar'],
+            help: ['ajuda', 'help', 'comandos', 'socorro', 'o que fazer'],
+            login: ['login', 'logar', 'entrar', 'senha'], // Palavras que podem iniciar o processo de autenticação
+            hello: ['oi', 'ola', 'olá', 'hello']
+        };
+
+        // --- Objetos do Mundo (O Conteúdo) ---
+        const world = {
+            quarto: {
+                id: "quarto",
+                description: "Você está em um quarto silencioso que parece flutuar no vácuo. Não há paredes, apenas escuridão além do chão de madeira.\nAo centro, há uma <span class='special'>mesa</span> de trabalho bagunçada. À esquerda, uma <span class='special'>janela</span> suspensa no ar mostra paisagens que mudam constantemente. No canto, um <span class='special'>computador</span> antigo emite um zumbido baixo.",
+                items: {
+                    mesa: {
+                        id: "mesa",
+                        description: "Uma mesa de carvalho robusta. Sobre ela, repousa um <span class='special'>diário</span> de couro desgastado e algumas canetas espalhadas.",
+                        detail: "A mesa tem marcas de uso, como se alguém passasse muito tempo aqui pensando."
+                    },
+                    diario: {
+                        name: "Diário Pessoal",
+                        parent: "mesa",
+                        description: "Um diário com capa de couro. Parece conter pensamentos privados e agenda.",
+                        locked: true,
+                        openAction: function() {
+                            if (state.isLoggedIn) {
+                                return "Você abre o diário. As páginas mostram datas futuras e pensamentos soltos.\n\n[SISTEMA]: Aqui apareceriam seus posts privados, agenda e TODO list.";
+                            } else {
+                                return "O diário tem um fecho magnético complexo. Parece que precisa de uma <b>senha</b> de voz para abrir.";
+                            }
+                        }
+                    },
+                    computador: {
+                        id: "computador",
+                        name: "Terminal de Projetos",
+                        description: "Um terminal de fósforo verde. Na tela pisca: 'PORTFÓLIO: ONLINE'.",
+                        openAction: function() {
+                            return "Você acessa o computador. Uma lista de diretórios aparece:\n\n1. /laboratorio (Projetos de Pesquisa)\n2. /web-dev (Sites e Apps)\n3. /godot (Jogos)\n\n(Digite 'abrir laboratorio', por exemplo)";
+                        }
+                    },
+                    janela: {
+                        id: "janela",
+                        name: "A Janela das Poesias",
+                        description: "Uma moldura de janela sem parede. Através dela, você vê um oceano cinzento e calmo.",
+                        openAction: function() {
+                            return "Você se debruça na janela. O vento traz versos...\n\n'O silêncio do código\né o barulho da mente\nque cria mundos\nde repente.'\n\n(Isso carregaria sua lista de poesias)";
+                        }
+                    }
+                }
+            }
+        };
+
+        // --- Engine do Jogo ---
+
+        const logElement = document.getElementById('game-log');
+        const inputElement = document.getElementById('command-input');
+
+        // Função para escrever na tela
+        function print(text, type = 'success') {
+            const p = document.createElement('div');
+            p.className = `msg ${type}`;
+            p.innerHTML = text.replace(/\n/g, '<br>');
+            logElement.appendChild(p);
+            logElement.scrollTop = logElement.scrollHeight; // Auto-scroll
+        }
+
+        // Inicialização
+        function init() {
+            print("Bem vindo a meu Quarto Imaginário, um lugar que eu criei para guardar meus pensamentos, já que eles são numerosos demais para caber na minha cabeça", "player");
+            setTimeout(() => {
+                 logElement.innerHTML = "";
+                 print("Eu ainda estou ajeitando o lugar, mas sínta-se livre pra olhar ao redor, talvez você ache alguma coisa de seu interesse", "player");
+            }, 4000);
+            setTimeout(() => {
+                logElement.innerHTML = "";
+                print(world.quarto.description, "narrative");
+            }, 8000);
+        }
+
+        // Processador de Texto (O Cérebro)
+        function processInput(inputText) {
+            const rawText = inputText
+                            .toLowerCase()
+                            .normalize("NFD").replace(/[\u0300-\u036f]/g, "") 
+                            .trim();
+            // 1. Feedback visual do que o usuário digitou
+            print(`> ${inputText}`, "player");
+
+            if (rawText === "") return;
+
+            // 2. Tentar identificar a senha "secreta" (Hardcoded para exemplo)
+            if (rawText === "senha123" || rawText === "abracadabra") {
+                state.isLoggedIn = true;
+                print("Um clique suave ecoa pelo quarto. O diário se destranca e a atmosfera parece mais acolhedora. Bem-vindo, Criador.", "special");
+                return;
+            }
+
+            // 3. Quebrar a frase em palavras
+            const words = rawText.split(' ').filter(Boolean);
+
+            // 4. Identificar Verbo e Objeto
+            let action = null;
+            let target = null;
+
+            // Busca o verbo nos sinônimos
+            for (const [key, synonyms] of Object.entries(commandMap)) {
+                if (words.some(w => synonyms.includes(w))) {
+                    action = key;
+                    break;
+                }
+            }
+
+            // Busca o objeto nos itens da sala atual
+            const currentItems = world[state.currentRoom].items;
+            // Procura se alguma palavra digitada corresponde a uma chave de item (ex: 'mesa', 'janela')
+            for (const itemKey in currentItems) {
+                if (words.some(w => w === itemKey)) {
+                    target = itemKey;
+                }
+            }
+            
+            if (words.some(w => w === state.currentRoom)){
+                target = world[state.currentRoom].id;
+            }
+            
+            // --- Lógica de Resposta ---
+            
+            //Ações sem alvo
+            if (action && words.length === 1){
+                // Caso 1: Ajuda
+                if (action === 'help') {
+                    print("Você está em um espaço mental. Tente interagir naturalmente.\nExemplos:\n- 'olhar em volta'\n- 'examinar a mesa'\n- 'abrir a janela'\n- 'ligar o computador'", "special");
+                    return;
+                }
+                
+                // Caso 2: Olá
+                if (action === 'hello') {
+                    print("Olá, viajante.", "narrative");
+                    return;const words = rawText.split(' ').filter(Boolean);
+                }
+                
+                // Caso 3: Olhar o ambiente geral
+                if (action === 'look') {
+                    print(world[state.currentRoom].description, "narrative");
+                    return;
+                }
+            }
+            
+            //Alvo sem ação
+            if (target && words.length === 1){
+                //Assume-se ação de olhar
+                print(currentItens[target].description, "narrative");
+                return;
+            }
+            
+            if (action && target){
+                // Caso 1: Olhar o ambiente geral
+                if (action === 'look' && (target === state.currentRoom)) {
+                    print(world[state.currentRoom].description, "narrative");
+                    return;
+                }
+                
+                // Caso 2: Interagir com objeto específico
+                const item = currentItems[target];
+
+                if (action === 'look') {
+                    print(item.description, "narrative");
+                }
+                
+                if (action === 'open') {
+                    if (item.openAction) {
+                        print(item.openAction(), "success");
+                    } else {
+                        print("Não acontece nada quando você tenta interagir com isso.", "error");
+                    }
+                }
+                return;
+            }
+            
+            const respostas = [
+                    "Não entendi bem o que você quer dizer.",
+                    "Isso não parece fazer sentido aqui.",
+                    "Tente usar verbos como 'olhar', 'abrir' ou 'usar'.",
+                    "O quarto permanece em silêncio."
+            ];
+            print(respostas[Math.floor(Math.random() * respostas.length)], "error");
+            return;
+        }
+
+        // Listener do Input
+        inputElement.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                processInput(inputElement.value);
+                inputElement.value = '';
+            }
+        });
+
+        // Focar no input ao clicar na tela
+        document.addEventListener('click', () => {
+            inputElement.focus();
+        });
+
+        // Iniciar
+        init();
+
+    </script>
+</body>
+</html>
